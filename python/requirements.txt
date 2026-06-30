@@ -1,0 +1,3 @@
+# The engine, controller, demo and tests use ONLY the Python standard library.
+# The single optional dependency below is needed only for `python demo.py --plot`.
+matplotlib>=3.5
