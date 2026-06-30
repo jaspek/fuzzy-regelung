@@ -11,15 +11,24 @@ compare the two implementations directly:
     ( cd ../c && make -s run ) > c.txt
     python demo.py            > py.txt
     diff c.txt py.txt         # -> no differences
+
+This script only wires the reusable pieces together; the controller, engine,
+plant and simulation runner all live in the importable ``fuzzyreg`` package.
 """
 from __future__ import annotations
 
 import sys
 
-from controller import simulate
+from fuzzyreg import TemperatureController, ThermalPlant, simulate
 
 
-def print_table(rows) -> None:
+def setpoint_at(step: int) -> float:
+    """Set-point profile: heat to 60 degC, then drop to 40 at step 30 to show
+    the controller commanding cooling (negative power)."""
+    return 60.0 if step < 30 else 40.0
+
+
+def print_table(rows, final_temp: float) -> None:
     print("step  time   set  temp    error  d_error   power")
     print("------------------------------------------------")
     for r in rows:
@@ -30,22 +39,7 @@ def print_table(rows) -> None:
                r["error"], r["d_error"], r["power"])
         )
     print("------------------------------------------------")
-    print("final temperature: %.2f degC (set-point 40.0)" % _final_temp(rows))
-
-
-def _final_temp(rows) -> float:
-    """Temperature after the last control step (the plant advances once more
-    after the final printed row, matching the C demo)."""
-    from controller import ThermalPlant  # local import, cheap
-
-    if not rows:
-        # No steps were run; like the C demo with steps=0, report ambient.
-        return ThermalPlant().T
-    # Recompute the one extra plant step the C demo performs after printing.
-    last = rows[-1]
-    plant = ThermalPlant(T=last["temp"])
-    plant.step(last["power"])
-    return plant.T
+    print("final temperature: %.2f degC (set-point 40.0)" % final_temp)
 
 
 def maybe_plot(rows) -> None:
@@ -89,8 +83,12 @@ def maybe_plot(rows) -> None:
 
 
 def main(argv) -> int:
-    rows = simulate(steps=60)
-    print_table(rows)
+    controller = TemperatureController()
+    plant = ThermalPlant()
+    rows = simulate(controller, plant, setpoint_at, steps=60)
+    # After the loop the plant has advanced once past the last printed row,
+    # exactly like the C demo, so plant.T is the reported final temperature.
+    print_table(rows, plant.T)
     if "--plot" in argv:
         maybe_plot(rows)
     return 0

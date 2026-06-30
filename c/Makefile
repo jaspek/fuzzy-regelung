@@ -2,9 +2,14 @@
 #
 #   make        build the ./fuzzyctl binary
 #   make run    build and run the simulation
+#   make test   build and smoke-test (did the loop settle near the set-point?)
 #   make clean  remove build artefacts
 #
-# The code is plain C99 with no dependencies beyond the standard library.
+# Reusable layers (copy into your own project as needed):
+#   fuzzy.{c,h}            -- generic Mamdani engine, no malloc, no libm
+#   temp_controller.{c,h}  -- the fuzzy PD controller, no I/O
+#   plant.{c,h}            -- the demo's thermal plant model
+#   demo.c                 -- the closed-loop demo (the only file with main)
 
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
@@ -12,7 +17,7 @@ CFLAGS  ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
 LDLIBS  ?=
 
 BIN     := fuzzyctl
-OBJS    := fuzzy.o controller.o
+OBJS    := fuzzy.o temp_controller.o plant.o demo.o
 
 .PHONY: all run test clean
 
@@ -24,8 +29,14 @@ $(BIN): $(OBJS)
 fuzzy.o: fuzzy.c fuzzy.h
 	$(CC) $(CFLAGS) -c fuzzy.c -o $@
 
-controller.o: controller.c fuzzy.h
-	$(CC) $(CFLAGS) -c controller.c -o $@
+temp_controller.o: temp_controller.c temp_controller.h fuzzy.h
+	$(CC) $(CFLAGS) -c temp_controller.c -o $@
+
+plant.o: plant.c plant.h
+	$(CC) $(CFLAGS) -c plant.c -o $@
+
+demo.o: demo.c temp_controller.h plant.h fuzzy.h
+	$(CC) $(CFLAGS) -c demo.c -o $@
 
 run: $(BIN)
 	./$(BIN)

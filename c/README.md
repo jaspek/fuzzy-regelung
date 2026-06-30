@@ -1,17 +1,18 @@
 # C implementation
 
-A tiny Mamdani fuzzy inference engine and a worked temperature-controller
-example. No dependencies beyond the C standard library, **no dynamic
-allocation** — suitable for small embedded targets.
+A tiny Mamdani fuzzy inference engine and a worked temperature controller,
+split into reusable layers. No dependencies beyond the C standard library
+(not even libm), **no dynamic allocation** — suitable for small embedded
+targets.
 
-## Files
+## Files (three layers)
 
-| file | what it is |
-|------|------------|
-| `fuzzy.h`      | engine API (membership functions, variables, rules, `fz_eval`) |
-| `fuzzy.c`      | the Mamdani engine: fuzzify → rules (min) → aggregate (max) → centroid |
-| `controller.c` | builds the fuzzy PD temperature controller and simulates a thermal plant (`main`) |
-| `Makefile`     | build / run / test |
+| layer | file | what it is |
+|-------|------|------------|
+| 1 — engine | `fuzzy.h` / `fuzzy.c` | generic Mamdani engine: fuzzify → rules (min) → aggregate (max) → centroid. Drop these two files into any project. |
+| 2 — controller | `temp_controller.h` / `temp_controller.c` | the fuzzy PD temperature controller, with a `step()` that manages the derivative state. **No I/O, no `main`.** |
+| 3 — demo | `plant.h` / `plant.c` | a first-order thermal plant model (the thing being controlled) |
+| 3 — demo | `demo.c` | wires controller + plant into a closed loop and prints the trace (the only file with `main`) |
 
 ## Build & run
 
@@ -25,32 +26,57 @@ make clean    # remove build artefacts
 Or without make:
 
 ```sh
-cc -std=c99 -O2 -Wall -Wextra fuzzy.c controller.c -o fuzzyctl -lm
+cc -std=c99 -O2 -Wall -Wextra fuzzy.c temp_controller.c plant.c demo.c -o fuzzyctl
 ./fuzzyctl
 ```
 
-## Using the engine in your own code
+## Use the controller in your own project
 
-Everything is fixed-size structs, so you just declare an `FzSystem`, fill in the
-variables/terms/rules and call `fz_eval`:
+Copy `fuzzy.{c,h}` and `temp_controller.{c,h}` into your project. The
+controller keeps its own state, so wire it straight into your control loop:
+
+```c
+#include "temp_controller.h"
+
+TempController ctrl;
+temp_controller_init(&ctrl);
+
+for (;;) {
+    double temp  = read_sensor();
+    double power = temp_controller_step(&ctrl, setpoint, temp).power;
+    drive_actuator(power);          /* power in [-100, 100], <0 = cool */
+}
+```
+
+`temp_controller_step` returns a `TempControlResult { power, error, d_error }`
+so you can log the internals; call `temp_controller_reset` to clear the
+derivative state after a pause.
+
+## Use the bare engine for a different system
+
+`fuzzy.{c,h}` is independent of the temperature controller. Declare an
+`FzSystem`, fill in the variables/terms/rules and call `fz_eval`
+(see `temp_controller.c` for the pattern):
 
 ```c
 #include "fuzzy.h"
 
 FzSystem sys;
-/* ... configure sys.inputs, sys.output, sys.rules (see controller.c) ... */
+/* ... configure sys.inputs, sys.output, sys.rules ... */
 
 double inputs[2] = { error, d_error };
 double power = fz_eval(&sys, inputs);   /* crisp, defuzzified output */
 ```
 
 The capacity limits (`FZ_MAX_TERMS`, `FZ_MAX_RULES`, …) are compile-time
-`#define`s in `fuzzy.h`; raise them if you need bigger systems.
+`#define`s in `fuzzy.h`; raise them for bigger systems. `fz_eval` clamps to
+these limits and ignores out-of-range indices, so a malformed rule base can
+never make it read or write out of bounds.
 
 ## Porting to a microcontroller
 
-`fuzzy.c` calls nothing but basic arithmetic — no `malloc`, no `printf`, no
-floating-point library beyond `+ - * /` and comparisons. Compile it for your
-target, keep your `FzSystem` in flash/`const`, and call `fz_eval` from your
-control loop. (`controller.c` is just the demo harness — you typically replace
-its `main` with your real I/O.)
+`fuzzy.c` and `temp_controller.c` call nothing but basic arithmetic — no
+`malloc`, no `printf`, no math library. Compile them for your target, keep your
+`TempController` in RAM (or the `FzSystem` in flash/`const`), and call
+`temp_controller_step` from your control loop. `plant.c` and `demo.c` are just
+the simulation harness; you replace them with your real sensor/actuator I/O.

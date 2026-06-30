@@ -8,7 +8,7 @@ the same crisp outputs.  The inference pipeline is the textbook Mamdani one::
             -> aggregate (max) -> defuzzify (centroid)
 
 The API here is name-based and a little more ergonomic than the index-based C
-version; see ``controller.py`` for a complete worked example.
+version; see ``temp_controller.py`` for a complete worked example.
 
 Nothing in this module imports anything outside the standard library, so it
 runs on any CPython 3.7+ (the version that introduced ``dataclasses`` and

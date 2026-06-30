@@ -1,18 +1,20 @@
 # Python implementation
 
-A Mamdani fuzzy inference engine and a worked temperature-controller example.
-The engine, controller, demo and tests use **only the standard library**;
-`matplotlib` is needed *only* for the optional `--plot` flag.
+The `fuzzyreg` package: a Mamdani fuzzy inference engine and a worked
+temperature controller, split into reusable modules. The package uses **only
+the standard library**; `matplotlib` is needed *only* for the optional
+`--plot` flag.
 
-## Files
+## Layout (three layers)
 
-| file | what it is |
-|------|------------|
-| `fuzzy.py`        | the Mamdani engine: `trapmf`, `Term`, `Variable`, `Rule`, `FuzzyController` |
-| `controller.py`   | builds the fuzzy PD temperature controller + `ThermalPlant` + `simulate()` |
-| `demo.py`         | prints the step-by-step trace; `--plot` saves a response curve |
-| `test_fuzzy.py`   | test suite (runs with or without pytest) |
-| `requirements.txt`| `matplotlib`, only for `--plot` |
+| layer | module | what it is |
+|-------|--------|------------|
+| 1 — engine | `fuzzyreg/engine.py` | the Mamdani engine: `trapmf`, `Term`, `Variable`, `Rule`, `FuzzyController` |
+| 2 — controller | `fuzzyreg/temp_controller.py` | `TemperatureController` (stateful `step()`), `build_temperature_controller()`, `ControlResult` |
+| 3 — demo | `fuzzyreg/plant.py` | `ThermalPlant` model |
+| 3 — demo | `fuzzyreg/simulation.py` | `simulate()`, a generic closed-loop runner |
+| — | `demo.py` | CLI: prints the trace, optional `--plot` |
+| — | `test_fuzzy.py` | test suite (runs with or without pytest) |
 
 ## Run
 
@@ -22,18 +24,34 @@ python3 demo.py --plot     # also write fuzzy_response.png  (needs matplotlib)
 python3 test_fuzzy.py      # run the tests (no dependencies)
 ```
 
-Optional, for plotting:
+## Install it (use the package anywhere)
 
 ```sh
-pip install -r requirements.txt
+pip install -e .            # editable install from this directory
+pip install -e .[plot]      # also pull in matplotlib for plotting
 ```
 
-## Using the engine in your own code
-
-The API is name-based:
+After that, `import fuzzyreg` works from any directory or project:
 
 ```python
-from fuzzy import FuzzyController, Variable, tri, shoulder_left, shoulder_right
+from fuzzyreg import TemperatureController
+
+ctrl = TemperatureController()
+while True:
+    temp = read_sensor()
+    power = ctrl.step(setpoint, temp).power   # power in [-100, 100], <0 = cool
+    drive_actuator(power)
+```
+
+`step()` returns a `ControlResult(power, error, d_error)`; call `ctrl.reset()`
+to clear the derivative state after a pause.
+
+## Use the bare engine for a different system
+
+`fuzzyreg.engine` is independent of the temperature controller:
+
+```python
+from fuzzyreg import FuzzyController, Variable, tri, shoulder_left, shoulder_right
 
 ctrl = FuzzyController(samples=401)
 

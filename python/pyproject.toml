@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fuzzyreg"
+version = "1.0.0"
+description = "A small, dependency-free fuzzy (Mamdani) control toolkit with a worked temperature controller."
+readme = "README.md"
+requires-python = ">=3.7"
+license = { text = "MIT" }
+authors = [{ name = "jaspek" }]
+keywords = ["fuzzy", "control", "mamdani", "fuzzy-logic", "controller", "regelung"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = []  # the package itself needs only the standard library
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.5"]  # only needed for `python demo.py --plot`
+
+[tool.setuptools]
+packages = ["fuzzyreg"]

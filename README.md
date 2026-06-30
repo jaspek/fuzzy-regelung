@@ -51,6 +51,7 @@ cd python
 python3 demo.py             # print the step-by-step table
 python3 demo.py --plot      # also save docs-style plot to fuzzy_response.png
 python3 test_fuzzy.py       # run the test suite (no dependencies)
+pip install -e .            # optional: install the fuzzyreg package "anywhere"
 ```
 
 ### Prove they're identical
@@ -133,7 +134,40 @@ drive the offset to zero. It's left out here to keep the example focused.
 
 ---
 
-## Repository layout
+## Modular by design — three reusable layers
+
+Both implementations are split into the same three layers so you can take only
+what you need:
+
+| Layer | C | Python | Reuse it when… |
+|-------|---|--------|----------------|
+| **1. Generic engine** | `fuzzy.c` / `fuzzy.h` | `fuzzyreg/engine.py` | you want a Mamdani engine for *any* fuzzy system |
+| **2. The controller** | `temp_controller.c` / `.h` | `fuzzyreg/temp_controller.py` | you want a ready-made fuzzy PD controller with a `step()` loop |
+| **3. Plant + demo** | `plant.{c,h}`, `demo.c` | `fuzzyreg/plant.py`, `simulation.py`, `demo.py` | only for the example / simulation |
+
+The controller carries **no I/O and no `main`/`__main__`**, and keeps its own
+derivative state, so you drop it straight into a real control loop:
+
+```c
+/* C */
+TempController ctrl;
+temp_controller_init(&ctrl);
+for (;;) {
+    double power = temp_controller_step(&ctrl, setpoint, read_sensor()).power;
+    drive_actuator(power);   /* power in [-100, 100], <0 = cool */
+}
+```
+
+```python
+# Python  (after: pip install -e ./python)
+from fuzzyreg import TemperatureController
+ctrl = TemperatureController()
+while True:
+    power = ctrl.step(setpoint, read_sensor()).power
+    drive_actuator(power)
+```
+
+### Repository layout
 
 ```
 fuzzy-regelung/
@@ -142,26 +176,31 @@ fuzzy-regelung/
 ├── docs/
 │   └── fuzzy_response.png
 ├── c/
-│   ├── fuzzy.h          ← engine API
-│   ├── fuzzy.c          ← Mamdani engine (no malloc, MCU-friendly)
-│   ├── controller.c     ← builds the controller + plant simulation (main)
-│   ├── Makefile         ← make / make run / make test / make clean
+│   ├── fuzzy.{c,h}            ← layer 1: generic Mamdani engine (no malloc, MCU-friendly)
+│   ├── temp_controller.{c,h} ← layer 2: the fuzzy PD controller (no I/O)
+│   ├── plant.{c,h}           ← layer 3: thermal plant model
+│   ├── demo.c                ← layer 3: closed-loop demo (the only file with main)
+│   ├── Makefile              ← make / make run / make test / make clean
 │   └── README.md
 └── python/
-    ├── fuzzy.py         ← Mamdani engine (stdlib only)
-    ├── controller.py    ← builds the controller + thermal plant
-    ├── demo.py          ← prints the trace, optional --plot
-    ├── test_fuzzy.py    ← test suite (stdlib only)
-    ├── requirements.txt ← only matplotlib, and only for --plot
+    ├── fuzzyreg/             ← the importable, pip-installable package
+    │   ├── engine.py         ← layer 1: generic Mamdani engine
+    │   ├── temp_controller.py← layer 2: the fuzzy PD controller
+    │   ├── plant.py          ← layer 3: thermal plant model
+    │   └── simulation.py     ← layer 3: generic closed-loop runner
+    ├── demo.py               ← prints the trace, optional --plot
+    ├── test_fuzzy.py         ← test suite (stdlib only)
+    ├── pyproject.toml        ← `pip install -e .`
+    ├── requirements.txt      ← only matplotlib, and only for --plot
     └── README.md
 ```
 
 ## Making it your own
 
 The engine is generic — the temperature controller is just one configuration.
-To control something else, change the variables, membership functions and rule
-table in `controller.c` / `controller.py`. The engine code (`fuzzy.c` /
-`fuzzy.py`) stays untouched.
+To control something else, build your own variables, membership functions and
+rules against the **layer-1 engine**; the engine code (`fuzzy.c` /
+`fuzzyreg.engine`) never changes. Use `temp_controller` as a template.
 
 ## License
 

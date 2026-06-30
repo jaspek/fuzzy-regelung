@@ -1,4 +1,4 @@
-"""Sanity tests for the fuzzy engine and the temperature controller.
+"""Sanity tests for the fuzzyreg engine, controller and closed loop.
 
 Run directly (no dependencies)::
 
@@ -10,8 +10,19 @@ or under pytest if you have it::
 """
 from __future__ import annotations
 
-from fuzzy import trapmf, tri, shoulder_left, shoulder_right, Variable, FuzzyController
-from controller import build_temperature_controller, simulate
+from fuzzyreg import (
+    FuzzyController,
+    TemperatureController,
+    ThermalPlant,
+    Variable,
+    build_temperature_controller,
+    shoulder_left,
+    shoulder_right,
+    simulate,
+    trapmf,
+    tri,
+)
+from demo import setpoint_at
 
 
 def _close(a: float, b: float, eps: float = 1e-9) -> bool:
@@ -101,16 +112,51 @@ def test_derivative_adds_damping():
 
 
 # --------------------------------------------------------------------------- #
+# Stateful controller wrapper
+# --------------------------------------------------------------------------- #
+def test_temperature_controller_tracks_derivative():
+    ctrl = TemperatureController()
+    # First step: no history, so d_error must be 0.
+    r0 = ctrl.step(setpoint=60.0, measurement=20.0)
+    assert _close(r0.error, 40.0)
+    assert _close(r0.d_error, 0.0)
+    # Second step: d_error is the change in error since the previous step.
+    r1 = ctrl.step(setpoint=60.0, measurement=25.0)
+    assert _close(r1.error, 35.0)
+    assert _close(r1.d_error, -5.0)
+    # The wrapper must agree with the underlying engine for the same inputs.
+    engine = build_temperature_controller()
+    assert _close(r1.power, engine.evaluate(error=35.0, d_error=-5.0))
+
+
+def test_reset_clears_history():
+    ctrl = TemperatureController()
+    ctrl.step(60.0, 20.0)
+    ctrl.step(60.0, 25.0)
+    ctrl.reset()
+    # After reset the next step again has no history -> d_error 0.
+    r = ctrl.step(60.0, 30.0)
+    assert _close(r.d_error, 0.0)
+
+
+# --------------------------------------------------------------------------- #
 # Closed loop
 # --------------------------------------------------------------------------- #
 def test_closed_loop_reaches_setpoint():
-    rows = simulate(steps=60)
+    rows = simulate(TemperatureController(), ThermalPlant(), setpoint_at, steps=60)
     # End of phase 1 (set-point 60): within the expected PD steady-state offset.
     phase1_end = rows[29]
     assert abs(phase1_end["temp"] - 60.0) < 3.0
     # End of phase 2 (set-point 40): closer, smaller load -> smaller offset.
     phase2_end = rows[-1]
     assert abs(phase2_end["temp"] - 40.0) < 1.5
+
+
+def test_simulate_empty_is_safe():
+    plant = ThermalPlant()
+    rows = simulate(TemperatureController(), plant, setpoint_at, steps=0)
+    assert rows == []
+    assert _close(plant.T, plant.T_amb)  # no steps -> still at ambient
 
 
 # --------------------------------------------------------------------------- #
